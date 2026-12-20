@@ -37,8 +37,9 @@ jobs:
       # Vercel's own build image cannot compile the crate, so CI uploads the
       # rendered HTML and Vercel only serves it. Fork PRs get no secrets, and
       # the book is only published from master.
+      # Only upstream holds the Vercel secrets; forks build the book only.
       - name: Deploy to Vercel
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        if: github.repository == 'Uzaaft/libghostty-rs' && github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
