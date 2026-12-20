@@ -30,7 +30,24 @@ const PREBUILT_OPTIMIZE: &str = "ReleaseFast";
 const PREBUILT_CPU: &str = "baseline";
 
 /// `(Rust target, SHA-256 of its archive)` for the exact `GHOSTTY_COMMIT`.
-const PREBUILT_ARCHIVES: &[(&str, &str)] = &[];
+const PREBUILT_ARCHIVES: &[(&str, &str)] = &[
+    (
+        "aarch64-apple-darwin",
+        "1582a9e6b213386efa72eb6e7e1a7c2411fb979d23adba5a6f617907b917a0eb",
+    ),
+    (
+        "aarch64-unknown-linux-gnu",
+        "c9425dfc42cb31f5300f1bae4a936da3f8e0af0617a2b92accb4daa854b4884d",
+    ),
+    (
+        "x86_64-apple-darwin",
+        "743b8c482e222fcad9b3dd08f94436a225a8f7303d78fe1d374e61b3355c426d",
+    ),
+    (
+        "x86_64-unknown-linux-gnu",
+        "7920b004f5e2c0037bcff6772b41f5a01a0bed278b64aa3b8d659c983eb6d67a",
+    ),
+];
 
 /// Download, verify and unpack the archive for this build into a prefix with
 /// `lib/` and `include/`, or `None` when the build should run Zig instead.
