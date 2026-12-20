@@ -60,13 +60,15 @@ jobs:
       - name: Build libghostty-vt
         run: .github/scripts/build-prebuilt.sh "${{ matrix.target }}" "$RUNNER_TEMP/prebuilt"
 
+      # libghostty-vt 1.1 builds for macOS 11.0 (Ghostty's
+      # osVersionMinLibVt); every object must carry that one floor.
       - name: Check the macOS deployment floor
         if: runner.os == 'macOS'
         run: |
           set -euo pipefail
           floors="$(otool -l "$RUNNER_TEMP/prebuilt/lib/libghostty-vt.a" | awk '/minos/ { print $2 }' | sort -u)"
           echo "minos: $floors"
-          test "$floors" = "13.0"
+          test "$floors" = "11.0"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
