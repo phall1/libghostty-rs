@@ -48,6 +48,23 @@ pub struct Image<'g> {
     inner: Ref<'g, ffi::KittyGraphicsImageImpl>,
 }
 
+/// Reusable iterator over every stored image, including images without
+/// placements.
+///
+/// Populate it with [`ImageIterator::update`]. Iteration order is unspecified.
+#[derive(Debug)]
+pub struct ImageIterator<'alloc> {
+    inner: Object<'alloc, ffi::KittyGraphicsImageIteratorImpl>,
+}
+
+/// Obtained via [`ImageIterator::update`]. It borrows both the iterator and
+/// the graphics storage with lifetime `'t`, and the images it yields stay
+/// valid for `'t`, until the next mutating terminal call.
+#[derive(Debug)]
+pub struct ImageIteration<'t, 'alloc> {
+    iterator: &'t mut ImageIterator<'alloc>,
+}
+
 /// Opaque reference to a Kitty graphics placement iterator.
 #[derive(Debug)]
 pub struct PlacementIterator<'alloc> {
@@ -293,6 +310,31 @@ impl Graphics<'_> {
     pub fn generation(&self) -> Result<u64> {
         self.get::<keys::Generation>(())
     }
+
+    /// Read the IDs of every stored image, including images with no
+    /// placements.
+    ///
+    /// Reuses `ids`' allocation and replaces its contents with the IDs in
+    /// ascending order. On error, `ids` is left empty.
+    pub fn image_ids_into(&self, ids: &mut Vec<u32>) -> Result<()> {
+        ids.clear();
+        let result = self.collect_image_ids(ids);
+        if result.is_err() {
+            ids.clear();
+        }
+        result
+    }
+
+    fn collect_image_ids(&self, ids: &mut Vec<u32>) -> Result<()> {
+        let mut iterator = ImageIterator::new()?;
+        for image in iterator.update(self)? {
+            let id = image.id()?;
+            ids.try_reserve(1).map_err(|_| Error::OutOfMemory)?;
+            ids.push(id);
+        }
+        ids.sort_unstable();
+        Ok(())
+    }
 }
 
 impl value::sealed::Sealed for Graphics<'_> {}
@@ -534,6 +576,20 @@ pub mod keys {
                     IS_VIRTUAL as is_virtual
                 }
             }
+            IsPlaceholderDefault: bool {
+                get {
+                    /// Whether a Unicode placeholder that names no placement ID
+                    /// selects this placement.
+                    IS_PLACEHOLDER_DEFAULT as is_placeholder_default
+                }
+            }
+            IsExternal: bool {
+                get {
+                    /// Whether the client chose this placement's ID, rather than the
+                    /// terminal assigning an internal one.
+                    IS_EXTERNAL as is_external
+                }
+            }
             XOffset: u32 {
                 get {
                     /// Pixel offset from the left edge of the cell.
@@ -599,6 +655,93 @@ pub mod keys {
                 }
             }
         }
+    }
+}
+
+impl<'alloc> ImageIterator<'alloc> {
+    /// Create a new image iterator instance.
+    pub fn new() -> Result<Self> {
+        // SAFETY: A NULL allocator is always valid
+        unsafe { Self::new_inner(std::ptr::null()) }
+    }
+    /// Create a new image iterator instance with a custom allocator.
+    ///
+    /// See [Memory] regarding custom memory management and lifetimes.
+    ///
+    #[doc = crate::book_ref!("Memory", "memory")]
+    pub fn new_in<'ctx: 'alloc>(alloc: &'alloc Allocator<'ctx>) -> Result<Self> {
+        // SAFETY: Borrow checking should forbid invalid allocators
+        unsafe { Self::new_inner(alloc.to_raw()) }
+    }
+    unsafe fn new_inner(alloc: *const ffi::Allocator) -> Result<Self> {
+        crate::sys::GATE.freeze();
+        let mut inner: ffi::KittyGraphicsImageIterator = std::ptr::null_mut();
+        let result =
+            unsafe { ffi::ghostty_kitty_graphics_image_iterator_new(alloc, &raw mut inner) };
+        from_result(result)?;
+        Ok(Self {
+            inner: Object::new(inner)?,
+        })
+    }
+
+    /// Fill the iterator with the storage's images, returning a new image
+    /// iteration.
+    ///
+    /// The storage and terminal stay immutably borrowed while the iteration
+    /// or any image it yields is alive:
+    ///
+    /// ```compile_fail,E0502
+    /// # use libghostty_vt::{Terminal, kitty::graphics::ImageIterator};
+    /// let mut terminal = Terminal::new(80, 24).unwrap();
+    /// let graphics = terminal.kitty_graphics().unwrap();
+    /// let mut iterator = ImageIterator::new().unwrap();
+    /// let mut images = iterator.update(&graphics).unwrap();
+    /// terminal.reset();
+    /// images.next();
+    /// ```
+    pub fn update<'t>(
+        &'t mut self,
+        graphics: &'t Graphics<'_>,
+    ) -> Result<ImageIteration<'t, 'alloc>> {
+        crate::sys::GATE.freeze();
+        // The getter fills the iterator behind this handle; it does not
+        // replace the handle. Pass the C handle, not the Rust owner.
+        let mut raw = self.inner.as_raw();
+        let result = unsafe {
+            ffi::ghostty_kitty_graphics_get(
+                graphics.inner.as_raw(),
+                ffi::KittyGraphicsData::IMAGE_ITERATOR,
+                (&raw mut raw).cast(),
+            )
+        };
+        from_result(result)?;
+        Ok(ImageIteration { iterator: self })
+    }
+}
+
+impl Drop for ImageIterator<'_> {
+    fn drop(&mut self) {
+        crate::sys::GATE.freeze();
+        unsafe { ffi::ghostty_kitty_graphics_image_iterator_free(self.inner.as_raw()) };
+    }
+}
+
+impl<'t> Iterator for ImageIteration<'t, '_> {
+    type Item = Image<'t>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        crate::sys::GATE.freeze();
+        let iterator = self.iterator.inner.as_raw();
+        if !unsafe { ffi::ghostty_kitty_graphics_image_iterator_next(iterator) } {
+            return None;
+        }
+        let raw = unsafe { ffi::ghostty_kitty_graphics_image_iterator_get_image(iterator) };
+        // The image is borrowed from the storage, not from the iterator's
+        // position, so it lives as long as the graphics borrow taken by
+        // `update`.
+        Some(Image {
+            inner: Ref::new(raw.cast_mut()).ok()?,
+        })
     }
 }
 
