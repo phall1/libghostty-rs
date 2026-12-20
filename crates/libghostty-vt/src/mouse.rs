@@ -31,6 +31,37 @@ pub use ffi::MousePosition as Position;
 #[derive(Debug)]
 pub struct Encoder<'alloc>(Object<'alloc, ffi::MouseEncoderImpl>);
 
+/// Copyable snapshot of the terminal-derived mouse encoder options.
+///
+/// The terminal resolves simultaneous tracking and format modes before these
+/// values are captured, so consumers do not need to duplicate mode
+/// precedence. Unlike [`Terminal`], this value is `Send`, so it may be
+/// captured on the thread that owns a terminal and applied to an [`Encoder`]
+/// elsewhere with [`Encoder::set_options`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EncoderOptions {
+    /// Effective mouse tracking mode.
+    pub tracking_mode: TrackingMode,
+    /// Effective mouse output format.
+    pub format: Format,
+}
+
+impl EncoderOptions {
+    /// Capture exactly the options that
+    /// [`Encoder::set_options_from_terminal`] would apply.
+    ///
+    /// This allocates a temporary encoder. For repeated captures, reuse an
+    /// encoder: set its options from the terminal, then call
+    /// [`Encoder::options`].
+    pub fn from_terminal(terminal: &Terminal<'_>) -> Result<Self> {
+        // Native resolves simultaneous tracking and format modes. Query the
+        // configured encoder rather than mirroring that precedence in Rust.
+        let mut encoder = Encoder::new()?;
+        encoder.set_options_from_terminal(terminal);
+        encoder.options()
+    }
+}
+
 impl<'alloc> Encoder<'alloc> {
     /// Create a new mouse encoder instance.
     pub fn new() -> Result<Self> {
@@ -65,6 +96,48 @@ impl<'alloc> Encoder<'alloc> {
         crate::sys::GATE.freeze();
 
         unsafe { ffi::ghostty_mouse_encoder_set(self.0.as_raw(), option, value) }
+    }
+
+    /// Read one option.
+    ///
+    /// # Safety
+    ///
+    /// `T` must be the value type documented for `option`, and every bit
+    /// pattern the engine writes must be valid for `T`.
+    unsafe fn getopt<T>(&self, option: ffi::MouseEncoderOption::Type) -> Result<T> {
+        crate::sys::GATE.freeze();
+        let mut value = MaybeUninit::<T>::uninit();
+        let result = unsafe {
+            ffi::ghostty_mouse_encoder_get(self.0.as_raw(), option, value.as_mut_ptr().cast())
+        };
+        from_result(result)?;
+        // SAFETY: A successful get wrote a `T`, per the caller's contract.
+        Ok(unsafe { value.assume_init() })
+    }
+
+    /// Read the current tracking mode and output format without modifying
+    /// the encoder, including the cell remembered by
+    /// [`Self::set_track_last_cell`].
+    ///
+    /// Call [`Self::set_options_from_terminal`] first to capture a terminal's
+    /// effective modes with a reusable encoder. Size, any-button state and
+    /// last-cell tracking are independent settings and are not included.
+    ///
+    /// Returns [`Error::Unsupported`] if the engine reports a mode or format
+    /// this crate does not know.
+    pub fn options(&self) -> Result<EncoderOptions> {
+        // SAFETY: EVENT reads a GhosttyMouseTrackingMode and FORMAT reads a
+        // GhosttyMouseFormat, both C enums represented as plain integers.
+        let (event, format) = unsafe {
+            (
+                self.getopt::<ffi::MouseTrackingMode::Type>(Opt::EVENT)?,
+                self.getopt::<ffi::MouseFormat::Type>(Opt::FORMAT)?,
+            )
+        };
+        Ok(EncoderOptions {
+            tracking_mode: TrackingMode::try_from(event).map_err(|_| Error::Unsupported)?,
+            format: Format::try_from(format).map_err(|_| Error::Unsupported)?,
+        })
     }
 
     /// Encode a key event into a terminal escape sequence.
@@ -146,6 +219,18 @@ impl<'alloc> Encoder<'alloc> {
             ffi::ghostty_mouse_encoder_set_from_terminal(self.0.as_raw(), terminal.inner.as_raw());
         }
         self
+    }
+    /// Apply a terminal-derived option snapshot.
+    ///
+    /// For the terminal `options` was captured from, this leaves the encoder
+    /// in the same state as [`Self::set_options_from_terminal`]: it sets the
+    /// tracking mode and format, and forgets the cell remembered by
+    /// [`Self::set_track_last_cell`] only if either of them changed. Size and
+    /// any-button state are untouched. Applying the same snapshot again keeps
+    /// the remembered cell, so you can call this before every event.
+    pub fn set_options(&mut self, options: EncoderOptions) -> &mut Self {
+        self.set_tracking_mode(options.tracking_mode)
+            .set_format(options.format)
     }
     /// Set mouse tracking mode.
     ///
@@ -601,5 +686,114 @@ mod tests {
 
         encoder.encode_to_vec(&event, &mut vec).unwrap();
         assert_eq!(vec, b"abcd\x1b[<0;1;1M");
+    }
+}
+
+#[cfg(all(test, not(miri)))]
+mod snapshot_tests {
+    use super::*;
+    use crate::Terminal;
+
+    const SIZE: EncoderSize = EncoderSize {
+        screen_width: 640,
+        screen_height: 384,
+        cell_width: 8,
+        cell_height: 16,
+        padding_top: 0,
+        padding_bottom: 0,
+        padding_left: 0,
+        padding_right: 0,
+    };
+
+    fn assert_send<T: Send>() {}
+
+    #[test]
+    fn encoder_options_are_send() {
+        assert_send::<EncoderOptions>();
+    }
+
+    fn encode(encoder: &mut Encoder<'_>, event: &Event<'_>) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        encoder.encode_to_vec(event, &mut bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn options_forget_the_last_cell_only_when_they_change() {
+        let mut terminal = Terminal::new(80, 24).unwrap();
+        terminal.vt_write(b"\x1b[?1002h\x1b[?1006h");
+        let options = EncoderOptions::from_terminal(&terminal).unwrap();
+        let mut live = Encoder::new().unwrap();
+        let mut snapshot = Encoder::new().unwrap();
+        live.set_options_from_terminal(&terminal);
+        snapshot.set_options(options);
+        for encoder in [&mut live, &mut snapshot] {
+            encoder.set_size(SIZE).unwrap();
+            encoder
+                .set_track_last_cell(true)
+                .set_any_button_pressed(true);
+        }
+        let mut event = Event::new().unwrap();
+        event
+            .set_action(Action::Motion)
+            .set_button(Some(Button::Left))
+            .set_position(Position { x: 24.0, y: 32.0 });
+        let first = encode(&mut live, &event);
+        assert_ne!(first, b"");
+        assert_eq!(encode(&mut snapshot, &event), first);
+        // Reading options must not forget the remembered cell.
+        assert_eq!(live.options().unwrap(), options);
+        assert_eq!(snapshot.options().unwrap(), options);
+        assert_eq!(encode(&mut live, &event), b"");
+        assert_eq!(encode(&mut snapshot, &event), b"");
+        // Re-applying unchanged options keeps the remembered cell.
+        live.set_options_from_terminal(&terminal);
+        snapshot.set_options(options);
+        assert_eq!(encode(&mut live, &event), b"");
+        assert_eq!(encode(&mut snapshot, &event), b"");
+        // A changed format forgets it on both paths, and the any-button state
+        // survives, so the same cell is written again.
+        terminal.vt_write(b"\x1b[?1006l");
+        let changed = EncoderOptions::from_terminal(&terminal).unwrap();
+        assert_ne!(changed, options);
+        live.set_options_from_terminal(&terminal);
+        snapshot.set_options(changed);
+        let after = encode(&mut live, &event);
+        assert_ne!(after, b"");
+        assert_eq!(encode(&mut snapshot, &event), after);
+    }
+
+    #[test]
+    fn snapshot_apply_is_byte_identical_for_effective_mode_precedence() {
+        for modes in [
+            &b""[..],
+            &b"\x1b[?9h"[..],
+            &b"\x1b[?1000h\x1b[?1005h"[..],
+            &b"\x1b[?1000h\x1b[?1002h\x1b[?1006h"[..],
+            &b"\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[?1016h"[..],
+        ] {
+            let mut terminal = Terminal::new(80, 24).expect("terminal");
+            terminal.vt_write(modes);
+            let options = EncoderOptions::from_terminal(&terminal).expect("capture");
+
+            let mut event = Event::new().expect("event");
+            event
+                .set_action(Action::Press)
+                .set_button(Some(Button::Left))
+                .set_position(Position { x: 24.0, y: 32.0 });
+
+            let mut live = Encoder::new().expect("live encoder");
+            live.set_options_from_terminal(&terminal)
+                .set_size(SIZE)
+                .unwrap();
+            assert_eq!(live.options().unwrap(), options);
+            let mut snapshot = Encoder::new().expect("snapshot encoder");
+            snapshot.set_options(options).set_size(SIZE).unwrap();
+            assert_eq!(
+                encode(&mut live, &event),
+                encode(&mut snapshot, &event),
+                "modes {modes:?}"
+            );
+        }
     }
 }

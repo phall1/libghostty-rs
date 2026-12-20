@@ -54,6 +54,54 @@ use crate::{
 #[derive(Debug)]
 pub struct Encoder<'alloc>(Object<'alloc, ffi::KeyEncoderImpl>);
 
+/// Copyable snapshot of every key-encoder option derived from a terminal.
+///
+/// Unlike [`Terminal`], this value is `Send`, so it may be captured on the
+/// thread that owns a terminal and applied to an [`Encoder`] elsewhere with
+/// [`Encoder::set_options`].
+///
+/// The macOS option-as-alt and win32-input-mode options are absent: they
+/// cannot be derived from terminal state, and
+/// [`Encoder::set_options_from_terminal`] resets both to their defaults
+/// ([`OptionAsAlt::False`] and `false`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "mirrors the independent terminal mode flags the encoder reads"
+)]
+pub struct EncoderOptions {
+    /// DEC mode 1: cursor key application mode.
+    pub cursor_key_application: bool,
+    /// DEC mode 66: keypad key application mode.
+    pub keypad_key_application: bool,
+    /// DEC mode 1035: ignore keypad with numlock.
+    pub ignore_keypad_with_numlock: bool,
+    /// DEC mode 1036: alt sends an escape prefix.
+    pub alt_esc_prefix: bool,
+    /// xterm modifyOtherKeys mode 2.
+    pub modify_other_keys_state_2: bool,
+    /// Current Kitty keyboard protocol flags.
+    pub kitty_flags: KittyKeyFlags,
+    /// DEC backarrow key mode.
+    pub backarrow_key_mode: bool,
+}
+
+impl EncoderOptions {
+    /// Capture exactly the options that
+    /// [`Encoder::set_options_from_terminal`] would apply.
+    ///
+    /// This allocates a temporary encoder. For repeated captures, reuse an
+    /// encoder: set its options from the terminal, then call
+    /// [`Encoder::options`].
+    pub fn from_terminal(terminal: &Terminal<'_>) -> Result<Self> {
+        // Let the native encoder resolve terminal modes rather than mirroring
+        // its precedence rules in Rust.
+        let mut encoder = Encoder::new()?;
+        encoder.set_options_from_terminal(terminal);
+        encoder.options()
+    }
+}
+
 impl<'alloc> Encoder<'alloc> {
     /// Create a new key encoder instance.
     pub fn new() -> Result<Self> {
@@ -87,6 +135,45 @@ impl<'alloc> Encoder<'alloc> {
     ) {
         crate::sys::GATE.freeze();
         unsafe { ffi::ghostty_key_encoder_set(self.0.as_raw(), option, value) };
+    }
+
+    /// Read one option.
+    ///
+    /// # Safety
+    ///
+    /// `T` must be the value type documented for `option`, and every bit
+    /// pattern the engine writes must be valid for `T`.
+    unsafe fn getopt<T>(&self, option: ffi::KeyEncoderOption::Type) -> Result<T> {
+        crate::sys::GATE.freeze();
+        let mut value = MaybeUninit::<T>::uninit();
+        let result = unsafe {
+            ffi::ghostty_key_encoder_get(self.0.as_raw(), option, value.as_mut_ptr().cast())
+        };
+        from_result(result)?;
+        // SAFETY: A successful get wrote a `T`, per the caller's contract.
+        Ok(unsafe { value.assume_init() })
+    }
+
+    /// Read a copyable snapshot of the current encoder options without
+    /// modifying the encoder.
+    ///
+    /// Call [`Self::set_options_from_terminal`] first to capture a terminal's
+    /// effective modes with a reusable encoder. Like [`EncoderOptions`], this
+    /// excludes the macOS option-as-alt and win32-input-mode options.
+    pub fn options(&self) -> Result<EncoderOptions> {
+        // SAFETY: Every option read here is documented as `bool`, except
+        // KITTY_FLAGS, which is a `uint8_t` bitmask.
+        unsafe {
+            Ok(EncoderOptions {
+                cursor_key_application: self.getopt(Opt::CURSOR_KEY_APPLICATION)?,
+                keypad_key_application: self.getopt(Opt::KEYPAD_KEY_APPLICATION)?,
+                ignore_keypad_with_numlock: self.getopt(Opt::IGNORE_KEYPAD_WITH_NUMLOCK)?,
+                alt_esc_prefix: self.getopt(Opt::ALT_ESC_PREFIX)?,
+                modify_other_keys_state_2: self.getopt(Opt::MODIFY_OTHER_KEYS_STATE_2)?,
+                kitty_flags: KittyKeyFlags::from_bits_retain(self.getopt(Opt::KITTY_FLAGS)?),
+                backarrow_key_mode: self.getopt(Opt::BACKARROW_KEY_MODE)?,
+            })
+        }
     }
 
     /// Encode a key event into a terminal escape sequence.
@@ -174,6 +261,27 @@ impl<'alloc> Encoder<'alloc> {
             ffi::ghostty_key_encoder_set_from_terminal(self.0.as_raw(), terminal.inner.as_raw());
         }
         self
+    }
+
+    /// Apply a terminal-derived option snapshot.
+    ///
+    /// For the terminal `options` was captured from, this leaves the encoder
+    /// in the same state as [`Self::set_options_from_terminal`], so both
+    /// encode every event to the same bytes. Like that call, it resets the
+    /// macOS option-as-alt option to [`OptionAsAlt::False`] and the
+    /// win32-input-mode option to `false`; set them afterward if needed.
+    pub fn set_options(&mut self, options: EncoderOptions) -> &mut Self {
+        let win32_input = false;
+        // SAFETY: WIN32_INPUT reads a `bool`.
+        unsafe { self.setopt(Opt::WIN32_INPUT, std::ptr::from_ref(&win32_input).cast()) };
+        self.set_cursor_key_application(options.cursor_key_application)
+            .set_keypad_key_application(options.keypad_key_application)
+            .set_ignore_keypad_with_numlock(options.ignore_keypad_with_numlock)
+            .set_alt_esc_prefix(options.alt_esc_prefix)
+            .set_modify_other_keys_state_2(options.modify_other_keys_state_2)
+            .set_kitty_flags(options.kitty_flags)
+            .set_macos_option_as_alt(OptionAsAlt::False)
+            .set_backarrow_key_mode(options.backarrow_key_mode)
     }
 
     /// Set terminal DEC mode 1: cursor key application mode.
@@ -744,5 +852,117 @@ mod tests {
 
         encoder.encode_to_vec(&event, &mut vec).unwrap();
         assert_eq!(vec, b"abcd\x1b[1;5A");
+    }
+}
+
+#[cfg(all(test, not(miri)))]
+mod snapshot_tests {
+    use super::*;
+    use crate::Terminal;
+
+    fn terminal_with_modes() -> Terminal<'static> {
+        let mut terminal = Terminal::new(80, 24).expect("terminal");
+        terminal.vt_write(b"\x1b[?1h\x1b[?66h\x1b[?1035h\x1b[?1036h\x1b[?67h\x1b[>4;2m\x1b[>31u");
+        terminal
+    }
+
+    fn assert_send<T: Send>() {}
+
+    fn get<T>(encoder: &Encoder<'_>, option: ffi::KeyEncoderOption::Type) -> T {
+        // SAFETY: Tests only read options with their documented types.
+        unsafe { encoder.getopt(option) }.unwrap()
+    }
+
+    #[test]
+    fn encoder_options_are_send() {
+        assert_send::<EncoderOptions>();
+    }
+
+    #[test]
+    fn options_reads_reusable_encoder_without_resetting_platform_settings() {
+        let mut encoder = Encoder::new().unwrap();
+        let expected = EncoderOptions {
+            cursor_key_application: true,
+            keypad_key_application: false,
+            ignore_keypad_with_numlock: true,
+            alt_esc_prefix: false,
+            modify_other_keys_state_2: true,
+            kitty_flags: KittyKeyFlags::ALL,
+            backarrow_key_mode: true,
+        };
+        encoder.set_options(expected);
+        encoder.set_macos_option_as_alt(OptionAsAlt::True);
+        assert_eq!(encoder.options().unwrap(), expected);
+        assert_eq!(
+            get::<ffi::OptionAsAlt::Type>(&encoder, Opt::MACOS_OPTION_AS_ALT),
+            ffi::OptionAsAlt::TRUE
+        );
+    }
+
+    #[test]
+    fn set_options_resets_platform_options_like_set_options_from_terminal() {
+        let terminal = terminal_with_modes();
+        let options = EncoderOptions::from_terminal(&terminal).unwrap();
+        let win32_input = true;
+        let mut live = Encoder::new().unwrap();
+        let mut snapshot = Encoder::new().unwrap();
+        for encoder in [&mut live, &mut snapshot] {
+            encoder.set_macos_option_as_alt(OptionAsAlt::Left);
+            // SAFETY: WIN32_INPUT reads a `bool`.
+            unsafe { encoder.setopt(Opt::WIN32_INPUT, std::ptr::from_ref(&win32_input).cast()) };
+            assert!(get::<bool>(encoder, Opt::WIN32_INPUT));
+        }
+        live.set_options_from_terminal(&terminal);
+        snapshot.set_options(options);
+        for encoder in [&live, &snapshot] {
+            assert!(!get::<bool>(encoder, Opt::WIN32_INPUT));
+            assert_eq!(
+                get::<ffi::OptionAsAlt::Type>(encoder, Opt::MACOS_OPTION_AS_ALT),
+                ffi::OptionAsAlt::FALSE
+            );
+            assert_eq!(encoder.options().unwrap(), options);
+        }
+    }
+
+    #[test]
+    fn snapshot_apply_is_byte_identical_to_live_terminal() {
+        let terminal = terminal_with_modes();
+        let options = EncoderOptions::from_terminal(&terminal).expect("capture");
+        assert!(options.cursor_key_application);
+        assert!(options.keypad_key_application);
+        assert!(options.ignore_keypad_with_numlock);
+        assert!(options.alt_esc_prefix);
+        assert!(options.modify_other_keys_state_2);
+        assert_eq!(options.kitty_flags, KittyKeyFlags::ALL);
+        assert!(options.backarrow_key_mode);
+
+        for (key, mods, text) in [
+            (Key::ArrowUp, Mods::empty(), None),
+            (Key::Numpad1, Mods::NUM_LOCK, None),
+            (Key::A, Mods::ALT | Mods::SHIFT, Some("A")),
+            (Key::Tab, Mods::SHIFT, None),
+            (Key::Backspace, Mods::empty(), None),
+        ] {
+            let mut event = Event::new().expect("event");
+            event
+                .set_action(Action::Press)
+                .set_key(key)
+                .set_mods(mods)
+                .set_utf8(text);
+
+            let mut live = Encoder::new().expect("live encoder");
+            live.set_options_from_terminal(&terminal);
+            assert_eq!(live.options().unwrap(), options);
+            let mut snapshot = Encoder::new().expect("snapshot encoder");
+            snapshot.set_options(options);
+            let mut live_bytes = Vec::new();
+            let mut snapshot_bytes = Vec::new();
+            live.encode_to_vec(&event, &mut live_bytes)
+                .expect("live encode");
+            snapshot
+                .encode_to_vec(&event, &mut snapshot_bytes)
+                .expect("snapshot encode");
+            assert_eq!(live_bytes, snapshot_bytes, "key {key:?}, mods {mods:?}");
+        }
     }
 }
