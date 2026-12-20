@@ -262,6 +262,32 @@ impl<H: ?Sized + Sync + 'static> SysFunc<H> {
         Ok(())
     }
 
+    /// Publish `h` without the startup-only gate (phux fork).
+    ///
+    /// The handler is stored and marked installed before the C pointer is
+    /// set, so a trampoline the engine reaches through that pointer always
+    /// observes it (the engine loads the pointer with acquire ordering).
+    /// Returns `Ok` without replacing anything when a handler is already
+    /// installed.
+    ///
+    /// # Safety
+    ///
+    /// Calls must be serialized with every other install or uninstall of this
+    /// function, and the engine must read this hook atomically, as the phux
+    /// engine does for `DECODE_PNG`.
+    #[cfg_attr(
+        not(all(feature = "kitty-graphics", feature = "png")),
+        allow(dead_code)
+    )]
+    pub(crate) unsafe fn publish_once(&self, h: &'static H) -> Result<()> {
+        if self.installed.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        unsafe { *self.handler.get() = Some(h) };
+        self.installed.store(true, Ordering::Release);
+        from_result(unsafe { ffi::ghostty_sys_set(self.key, self.trampoline) })
+    }
+
     /// Uninstall the handler if one is currently installed,
     /// **ignoring all safety guarantees**.
     ///

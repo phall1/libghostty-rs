@@ -230,3 +230,25 @@ pub struct DecodedImage<'alloc> {
     /// [`DecodePng::decode_png`].
     pub data: Bytes<'alloc>,
 }
+
+/// Install [`RustPngDecoder`] as [`PNG_DECODER`], at any time and from any
+/// thread (phux fork).
+///
+/// Unlike [`SysFunc::install`](super::SysFunc::install), this works after
+/// other libghostty-vt calls, including while other threads use terminals:
+/// the phux engine reads the `DECODE_PNG` hook atomically. Only the first
+/// call installs; later calls return its result, and a decoder already
+/// installed some other way is kept.
+///
+/// # Errors
+///
+/// Returns [`Error::Unsupported`](crate::error::Error::Unsupported) if the
+/// engine has no PNG hook.
+#[cfg(all(feature = "kitty-graphics", feature = "png"))]
+pub fn install_rust_png_decoder() -> crate::error::Result<()> {
+    static DECODER: RustPngDecoder = RustPngDecoder::new();
+    static INSTALLED: std::sync::OnceLock<crate::error::Result<()>> = std::sync::OnceLock::new();
+    // SAFETY: the OnceLock serializes this crate's only gate-free install,
+    // and the phux engine stores and loads DECODE_PNG atomically.
+    *INSTALLED.get_or_init(|| unsafe { PNG_DECODER.publish_once(&DECODER) })
+}
