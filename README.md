@@ -2,6 +2,21 @@
 
 Rust bindings and safe API for [libghostty-vt](https://ghostty.org), the virtual terminal emulator library extracted from [Ghostty](https://ghostty.org).
 
+## phux fork
+
+This fork builds against [phall1/ghostty](https://github.com/phall1/ghostty),
+libghostty-vt 1.1 plus the C APIs it binds: key and mouse encoder getters,
+Kitty stored-image enumeration and placement flags, a thread-safe PNG hook,
+and snapshot and resize fixes. The `vendored` feature fetches that commit
+(`GHOSTTY_REPO`, `GHOSTTY_COMMIT` in `crates/libghostty-vt-sys/build.rs`).
+
+With `vendored` and no `GHOSTTY_SOURCE_DIR`, an installed library named by
+`GHOSTTY_DIR` (or `GHOSTTY_LIB_DIR` and `GHOSTTY_INCLUDE_DIR`) is linked
+first, then a SHA-256-verified archive from this fork's releases
+(`crates/libghostty-vt-sys/prebuilt.rs`; `LIBGHOSTTY_VT_SYS_FROM_SOURCE=1`
+skips it), and otherwise Zig builds the source. After moving the pin, run
+the `prebuilt` workflow and paste its table into `prebuilt.rs`.
+
 ## Workspace Layout
 
 - `crates/libghostty-vt-sys` — raw FFI bindings generated from `ghostty/vt.h`

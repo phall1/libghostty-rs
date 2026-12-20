@@ -19,8 +19,9 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     ghostty = {
-      # vt-1.1.0, pinned by commit so tag changes cannot alter the source.
-      url = "github:ghostty-org/ghostty/58deb5fb92503433c9da25047f9e7932b0ef1a2c";
+      # phall1/ghostty: vt-1.1.0 plus the C APIs this fork binds, pinned by
+      # commit so branch moves cannot alter the source.
+      url = "github:phall1/ghostty/c477621ed16b86de5ea497f98c6f8b1c5704216d";
     };
   };
 
@@ -90,39 +91,9 @@
             ++ ["${ghostty}/nix/patches/zig-0.17-ios-process-replace.patch"];
         });
         ghosttySourceLib = ghostty.packages.${system}.libghostty-vt;
-        # The release contains a universal macOS archive, but no dylib. Keep
-        # the upstream derivation for dynamic-link coverage and use the signed
-        # release's checksum for ordinary static builds. Tie it to the source
-        # pin so a later bindings bump cannot silently use an older archive.
-        ghosttyLib =
-          if pkgs.stdenv.isDarwin
-          then
-            assert ghostty.rev == "58deb5fb92503433c9da25047f9e7932b0ef1a2c";
-              pkgs.runCommand "libghostty-vt-1.1.0-macos" {
-                src = pkgs.fetchurl {
-                  url = "https://release.files.ghostty.org/libghostty-vt/1.1.0/ghostty-vt-1.1.0.xcframework.zip";
-                  sha256 = "sha256-tfOLQ4sVKpgU7LF7l7gwPmGlZTNhMDT0SGr0OV3vI2o=";
-                };
-                nativeBuildInputs = [pkgs.unzip];
-              } ''
-                unzip -q "$src"
-                slice=ghostty-vt.xcframework/macos-arm64_x86_64
-                mkdir -p "$out/lib/pkgconfig"
-                cp "$slice/libghostty-vt.a" "$out/lib/"
-                cp -R "$slice/Headers" "$out/include"
-                cat > "$out/lib/pkgconfig/libghostty-vt-static.pc" <<EOF
-                prefix=$out
-                libdir=\''${prefix}/lib
-                includedir=\''${prefix}/include
-
-                Name: libghostty-vt-static
-                Description: Ghostty VT library (static)
-                Version: 1.1.0
-                Libs: -L\''${libdir} -lghostty-vt
-                Cflags: -I\''${includedir}
-                EOF
-              ''
-          else ghosttySourceLib;
+        # Upstream's signed release archive lacks this fork's C APIs, so every
+        # platform builds the pinned fork source.
+        ghosttyLib = ghosttySourceLib;
 
         miriCommand = pkgs.writeShellApplication {
           name = "libghostty-miri";
