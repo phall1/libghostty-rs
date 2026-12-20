@@ -285,7 +285,14 @@ impl<H: ?Sized + Sync + 'static> SysFunc<H> {
         }
         unsafe { *self.handler.get() = Some(h) };
         self.installed.store(true, Ordering::Release);
-        from_result(unsafe { ffi::ghostty_sys_set(self.key, self.trampoline) })
+        let result = from_result(unsafe { ffi::ghostty_sys_set(self.key, self.trampoline) });
+        if result.is_err() {
+            // The engine never saw the pointer, so nothing can be reading
+            // the handler: take it back.
+            self.installed.store(false, Ordering::Release);
+            unsafe { *self.handler.get() = None };
+        }
+        result
     }
 
     /// Uninstall the handler if one is currently installed,
