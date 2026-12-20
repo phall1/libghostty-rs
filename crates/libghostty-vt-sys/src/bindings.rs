@@ -171,6 +171,13 @@ pub struct KittyGraphicsImageImpl {
 pub type KittyGraphicsImage = *const KittyGraphicsImageImpl;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct KittyGraphicsImageIteratorImpl {
+    _unused: [u8; 0],
+}
+#[doc = " Opaque iterator over all stored Kitty graphics images, including images\n without placements. See ghostty_kitty_graphics_image_iterator_new().\n"]
+pub type KittyGraphicsImageIterator = *mut KittyGraphicsImageIteratorImpl;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct KittyGraphicsPlacementIteratorImpl {
     _unused: [u8; 0],
 }
@@ -1750,7 +1757,9 @@ pub mod KittyGraphicsData {
     pub const PLACEMENT_ITERATOR: Type = 1;
     #[doc = " A value that changes whenever a program sends, replaces, places or\n deletes an image. It is 0 if nothing has changed the storage yet,\n which means the storage is empty.\n\n If the value matches the last one you read, the storage holds the\n same images and placements as before. The placements may still have\n moved on screen, because scrolling and resizing move them without\n changing the storage. So this value can't tell you when to read the\n render state's image list again. For that, use\n GHOSTTY_RENDER_STATE_DATA_IMAGE_PLACEMENTS_GENERATION. See\n\n A value is never reused, not even by another screen, after a reset,\n or by another terminal. You can use it as a cache key on its own.\n\n Output type: uint64_t *"]
     pub const GENERATION: Type = 2;
-    #[doc = " A value that changes whenever a program sends, replaces, places or\n deletes an image. It is 0 if nothing has changed the storage yet,\n which means the storage is empty.\n\n If the value matches the last one you read, the storage holds the\n same images and placements as before. The placements may still have\n moved on screen, because scrolling and resizing move them without\n changing the storage. So this value can't tell you when to read the\n render state's image list again. For that, use\n GHOSTTY_RENDER_STATE_DATA_IMAGE_PLACEMENTS_GENERATION. See\n\n A value is never reused, not even by another screen, after a reset,\n or by another terminal. You can use it as a cache key on its own.\n\n Output type: uint64_t *"]
+    #[doc = " Populate a pre-allocated image iterator with every stored image, including\n images without placements. Iteration order is unspecified. The iterator\n and returned image handles are invalidated by terminal mutation.\n\n Output type: GhosttyKittyGraphicsImageIterator *"]
+    pub const IMAGE_ITERATOR: Type = 3;
+    #[doc = " Populate a pre-allocated image iterator with every stored image, including\n images without placements. Iteration order is unspecified. The iterator\n and returned image handles are invalidated by terminal mutation.\n\n Output type: GhosttyKittyGraphicsImageIterator *"]
     pub const MAX_VALUE: Type = 2147483647;
 }
 pub mod KittyGraphicsPlacementData {
@@ -1782,7 +1791,11 @@ pub mod KittyGraphicsPlacementData {
     pub const ROWS: Type = 11;
     #[doc = " Z-index for this placement.\n\n Output type: int32_t *"]
     pub const Z: Type = 12;
-    #[doc = " Z-index for this placement.\n\n Output type: int32_t *"]
+    #[doc = " Whether an unspecified Unicode placeholder placement ID selects this\n placement. Output type: bool."]
+    pub const IS_PLACEHOLDER_DEFAULT: Type = 13;
+    #[doc = " Whether the placement ID is client-specified rather than internal.\n Output type: bool."]
+    pub const IS_EXTERNAL: Type = 14;
+    #[doc = " Whether the placement ID is client-specified rather than internal.\n Output type: bool."]
     pub const MAX_VALUE: Type = 2147483647;
 }
 pub mod KittyGraphicsPlacementIteratorOption {
@@ -1874,6 +1887,28 @@ unsafe extern "C" {
         data: KittyGraphicsData::Type,
         out: *mut ::core::ffi::c_void,
     ) -> Result::Type;
+}
+unsafe extern "C" {
+    #[doc = " Allocate an image iterator. Populate it with ghostty_kitty_graphics_get()\n using GHOSTTY_KITTY_GRAPHICS_DATA_IMAGE_ITERATOR before iterating.\n NULL allocator selects the default allocator. NULL out_iterator returns\n GHOSTTY_INVALID_VALUE. Disabled Kitty graphics returns GHOSTTY_UNSUPPORTED.\n"]
+    pub fn ghostty_kitty_graphics_image_iterator_new(
+        allocator: *const Allocator,
+        out_iterator: *mut KittyGraphicsImageIterator,
+    ) -> Result::Type;
+}
+unsafe extern "C" {
+    #[doc = " Free an image iterator. NULL is a no-op. @ingroup kitty_graphics"]
+    pub fn ghostty_kitty_graphics_image_iterator_free(iterator: KittyGraphicsImageIterator);
+}
+unsafe extern "C" {
+    #[doc = " Advance to the next image. Returns false before population, at the end,\n for NULL, or when Kitty graphics are disabled.\n"]
+    pub fn ghostty_kitty_graphics_image_iterator_next(iterator: KittyGraphicsImageIterator)
+    -> bool;
+}
+unsafe extern "C" {
+    #[doc = " Return the current borrowed image handle. Read its fields with\n ghostty_kitty_graphics_image_get(). Returns NULL before successful next,\n after exhaustion, for NULL, or when Kitty graphics are disabled.\n Terminal mutation invalidates the handle.\n"]
+    pub fn ghostty_kitty_graphics_image_iterator_get_image(
+        iterator: KittyGraphicsImageIterator,
+    ) -> KittyGraphicsImage;
 }
 unsafe extern "C" {
     #[doc = " Advance playing animations and get the time of the next frame.\n\n Every playing animation moves to the frame that is due at `now_ms`.\n An animation moves forward at most one frame per call. If calls\n arrive late, playback slows down rather than skipping frames.\n\n Images that moved to a new frame get a new\n\n Time is measured in milliseconds on a clock you choose, such as the\n time since your application started. The clock must only move\n forward, and you must keep using the same clock with the same\n starting point for as long as the terminal exists. The time written\n to `next_ms` uses the same clock.\n\n This call changes the image storage. Like ghostty_terminal_vt_write(),\n it invalidates any @ref GhosttyKittyGraphicsImage handles and image\n data pointers you are holding, so look images up again afterwards.\n The @ref GhosttyKittyGraphics handle itself stays valid.\n\n Call this once each time you prepare a frame to draw, not in a loop.\n schedule redraws with the returned time and includes an example.\n\n   milliseconds on the same clock as `now_ms`. Only written when the\n   function returns GHOSTTY_SUCCESS.\n   set, GHOSTTY_NO_VALUE if nothing is playing, GHOSTTY_UNSUPPORTED if\n   Kitty graphics are disabled at build time, GHOSTTY_INVALID_VALUE if\n   `next_ms` is NULL\n"]
@@ -3966,7 +4001,7 @@ pub mod SysOption {
     pub const MAX_VALUE: Type = 2147483647;
 }
 unsafe extern "C" {
-    #[doc = " Set a system-level option.\n\n Configures a process-global implementation function. These should be\n set once at startup before using any terminal functionality that\n depends on them.\n\n               or NULL to clear it\n         option is not known to this build (see GhosttyResult)"]
+    #[doc = " Set a system-level option.\n\n Configures a process-global implementation function. These should be\n set once at startup before using any terminal functionality that\n depends on them. DECODE_PNG supports concurrent pointer replacement under\n the callback lifetime and USERDATA conditions documented above.\n\n               or NULL to clear it\n         option is not known to this build (see GhosttyResult)"]
     pub fn ghostty_sys_set(
         option: SysOption::Type,
         value: *const ::core::ffi::c_void,
@@ -4303,7 +4338,7 @@ pub mod OptionAsAlt {
     pub const MAX_VALUE: Type = 2147483647;
 }
 pub mod KeyEncoderOption {
-    #[doc = " Key encoder option identifiers.\n\n These values are used with ghostty_key_encoder_set() to configure\n the behavior of the key encoder.\n"]
+    #[doc = " Key encoder option identifiers.\n\n These values are used with ghostty_key_encoder_set() and\n ghostty_key_encoder_get(). Each getter writes the same type the setter reads.\n"]
     pub type Type = ::core::ffi::c_int;
     #[doc = " Not a real option. ghostty_key_encoder_set() returns\n GHOSTTY_INVALID_VALUE for it. Its value is 0, so a zeroed or\n uninitialized variable is never mistaken for a real option."]
     pub const INVALID: Type = 0;
@@ -4338,6 +4373,14 @@ unsafe extern "C" {
 unsafe extern "C" {
     #[doc = " Free a key encoder instance.\n\n Releases all resources associated with the key encoder. After this call,\n the encoder handle becomes invalid and must not be used.\n\n"]
     pub fn ghostty_key_encoder_free(encoder: KeyEncoder);
+}
+unsafe extern "C" {
+    #[doc = " Read an encoder option, including effective terminal-derived options after\n ghostty_key_encoder_set_from_terminal(). The output type is the value type\n documented on GhosttyKeyEncoderOption.\n\n NULL encoder or out, or OPT_INVALID, returns GHOSTTY_INVALID_VALUE.\n An unknown option or disabled input encoding returns GHOSTTY_UNSUPPORTED.\n"]
+    pub fn ghostty_key_encoder_get(
+        encoder: KeyEncoder,
+        option: KeyEncoderOption::Type,
+        out: *mut ::core::ffi::c_void,
+    ) -> Result::Type;
 }
 unsafe extern "C" {
     #[doc = " Set an option on the key encoder.\n\n Configures the behavior of the key encoder. Options control various aspects\n of encoding such as terminal modes (cursor key application mode, keypad mode),\n protocol selection (Kitty keyboard protocol flags), and platform-specific\n behaviors (macOS option-as-alt).\n\n If you are using a terminal instance, you can set the key encoding\n options based on the active terminal state (e.g. legacy vs Kitty mode\n and associated flags) with ghostty_key_encoder_set_from_terminal().\n\n Passing NULL for `value` resets the option to its default, the same\n value a new encoder starts with. Each option's default is listed on\n GhosttyKeyEncoderOption.\n\n bool enabled = true;\n ghostty_key_encoder_set(\n     encoder, GHOSTTY_KEY_ENCODER_OPT_CURSOR_KEY_APPLICATION, &enabled);\n\n // Later, put the option back to its default (false).\n ghostty_key_encoder_set(\n     encoder, GHOSTTY_KEY_ENCODER_OPT_CURSOR_KEY_APPLICATION, NULL);\n\n              NULL to reset the option to its default\n         NULL or the value is out of range (such as an unknown\n         GhosttyOptionAsAlt), or GHOSTTY_UNSUPPORTED if `option` is not\n         known to this version of the library\n"]
@@ -4523,7 +4566,7 @@ pub struct MouseEncoderSize {
     pub padding_left: u32,
 }
 pub mod MouseEncoderOption {
-    #[doc = " Mouse encoder option identifiers.\n\n These values are used with ghostty_mouse_encoder_set() to configure\n the behavior of the mouse encoder.\n"]
+    #[doc = " Mouse encoder option identifiers.\n\n These values are used with ghostty_mouse_encoder_set() and\n ghostty_mouse_encoder_get(). Each getter writes the same type the setter reads.\n"]
     pub type Type = ::core::ffi::c_int;
     #[doc = " Not a real option. ghostty_mouse_encoder_set() returns\n GHOSTTY_INVALID_VALUE for it. Its value is 0, so a zeroed or\n uninitialized variable is never mistaken for a real option."]
     pub const INVALID: Type = 0;
@@ -4550,6 +4593,14 @@ unsafe extern "C" {
 unsafe extern "C" {
     #[doc = " Free a mouse encoder instance.\n\n"]
     pub fn ghostty_mouse_encoder_free(encoder: MouseEncoder);
+}
+unsafe extern "C" {
+    #[doc = " Read an encoder option, including effective tracking and format after\n ghostty_mouse_encoder_set_from_terminal(). The output type is the value type\n documented on GhosttyMouseEncoderOption. Initialize the SIZE output with\n GHOSTTY_INIT_SIZED().\n\n NULL encoder or out, or OPT_INVALID, returns GHOSTTY_INVALID_VALUE.\n An unknown option or disabled input encoding returns GHOSTTY_UNSUPPORTED.\n"]
+    pub fn ghostty_mouse_encoder_get(
+        encoder: MouseEncoder,
+        option: MouseEncoderOption::Type,
+        out: *mut ::core::ffi::c_void,
+    ) -> Result::Type;
 }
 unsafe extern "C" {
     #[doc = " Set an option on the mouse encoder.\n\n Passing NULL for `value` resets the option to its default, the same\n value a new encoder starts with. Each option's default is listed on\n GhosttyMouseEncoderOption. A reset works like setting the default\n yourself. If the option already has its default, nothing changes.\n\n GhosttyMouseFormat format = GHOSTTY_MOUSE_FORMAT_SGR;\n GhosttyResult result = ghostty_mouse_encoder_set(\n     encoder, GHOSTTY_MOUSE_ENCODER_OPT_FORMAT, &format);\n\n              reset the option to its default\n         NULL or the value is not valid (an unknown tracking mode or\n         format, or a size that is too small or has a zero cell\n         dimension), or GHOSTTY_UNSUPPORTED if `option` is not known to\n         this version of the library\n"]

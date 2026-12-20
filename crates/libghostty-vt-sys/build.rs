@@ -1,12 +1,21 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "vendored")]
+#[path = "prebuilt.rs"]
+mod prebuilt;
+
 // Keep the release version and checksums in sync with the bindings and Nix pin.
 // The commit records which source revision this release corresponds to.
 // Kept at top level because flake.nix's bindings-fresh check matches these
 // lines verbatim.
+//
+// phux fork: the engine is phall1/ghostty, upstream Ghostty plus the C APIs
+// this fork's bindings add. It is fetched by commit, not as a release tarball.
 #[cfg(feature = "vendored")]
-const GHOSTTY_COMMIT: &str = "58deb5fb92503433c9da25047f9e7932b0ef1a2c";
+const GHOSTTY_REPO: &str = "https://github.com/phall1/ghostty.git";
+#[cfg(feature = "vendored")]
+const GHOSTTY_COMMIT: &str = "c477621ed16b86de5ea497f98c6f8b1c5704216d";
 #[cfg(feature = "vendored")]
 const GHOSTTY_VERSION: &str = "1.1.0";
 
@@ -93,25 +102,34 @@ fn main() {
             );
         }
 
-        // Explicit paths support installations without pkg-config, including
-        // Windows and split library/header outputs from package managers.
-        let prefix = env::var_os("GHOSTTY_DIR").map(PathBuf::from);
-        let lib_dir = env::var_os("GHOSTTY_LIB_DIR")
-            .map(PathBuf::from)
-            .or_else(|| prefix.as_ref().map(|dir| dir.join("lib")));
-        let include_dir = env::var_os("GHOSTTY_INCLUDE_DIR")
-            .map(PathBuf::from)
-            .or_else(|| prefix.as_ref().map(|dir| dir.join("include")));
-        match (lib_dir, include_dir) {
-            (Some(lib_dir), Some(include_dir)) => {
+        match installed_dirs() {
+            Some((lib_dir, include_dir)) => {
                 link_install(link_mode, &target, &lib_dir, &include_dir);
             }
-            (None, None) => link_pkg_config(link_mode, &target),
-            _ => panic!(
-                "set GHOSTTY_DIR, or both GHOSTTY_LIB_DIR and GHOSTTY_INCLUDE_DIR, \
-                 to use an installed library"
-            ),
+            None => link_pkg_config(link_mode, &target),
         }
+    }
+}
+
+/// The library and include directories of an explicitly named installation.
+///
+/// Explicit paths support installations without pkg-config, including
+/// Windows and split library/header outputs from package managers.
+fn installed_dirs() -> Option<(PathBuf, PathBuf)> {
+    let prefix = env::var_os("GHOSTTY_DIR").map(PathBuf::from);
+    let lib_dir = env::var_os("GHOSTTY_LIB_DIR")
+        .map(PathBuf::from)
+        .or_else(|| prefix.as_ref().map(|dir| dir.join("lib")));
+    let include_dir = env::var_os("GHOSTTY_INCLUDE_DIR")
+        .map(PathBuf::from)
+        .or_else(|| prefix.as_ref().map(|dir| dir.join("include")));
+    match (lib_dir, include_dir) {
+        (Some(lib_dir), Some(include_dir)) => Some((lib_dir, include_dir)),
+        (None, None) => None,
+        _ => panic!(
+            "set GHOSTTY_DIR, or both GHOSTTY_LIB_DIR and GHOSTTY_INCLUDE_DIR, \
+             to use an installed library"
+        ),
     }
 }
 
@@ -237,17 +255,33 @@ mod vendored {
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
-    use sha2::{Digest, Sha256};
-
-    use super::{GHOSTTY_COMMIT, GHOSTTY_VERSION, LinkMode, link_install};
-
-    const GHOSTTY_TARBALL_SHA256: &str =
-        "e6bc7f1299b57c74c61fbf8d8a05cc102974d0a848731dae568bb7a362eee570";
+    use super::{
+        GHOSTTY_COMMIT, GHOSTTY_REPO, GHOSTTY_VERSION, LinkMode, installed_dirs, link_install,
+    };
 
     /// Build libghostty-vt from source via zig. The zig build itself generates
     /// shared and static artifacts plus pkg-config files in `share/pkgconfig/`.
+    ///
+    /// phux fork: unless `GHOSTTY_SOURCE_DIR` names a checkout to build, an
+    /// installed library named by `GHOSTTY_DIR` (or `GHOSTTY_LIB_DIR` and
+    /// `GHOSTTY_INCLUDE_DIR`) is linked instead, and then a verified prebuilt
+    /// archive of the pinned commit, when one is published for this flavor.
     pub(super) fn build(target: &str) {
         let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR must be set"));
+        if env::var_os("GHOSTTY_SOURCE_DIR").is_none() {
+            if let Some((lib_dir, include_dir)) = installed_dirs() {
+                link_install(LinkMode::Static, target, &lib_dir, &include_dir);
+                return;
+            }
+            let cpu = env::var("LIBGHOSTTY_VT_SYS_CPU").unwrap_or_else(|_| "baseline".to_owned());
+            if let Some(prefix) =
+                super::prebuilt::fetch(target, &out_dir, zig_optimize_mode(), &cpu)
+            {
+                let include_dir = prefix.join("include");
+                link_install(LinkMode::Static, target, &prefix.join("lib"), &include_dir);
+                return;
+            }
+        }
         let host = env::var("HOST").expect("HOST must be set");
 
         // Locate ghostty source: env override > fetch into OUT_DIR.
@@ -412,61 +446,40 @@ mod vendored {
         }
     }
 
-    /// Cache a verified, completely extracted source release under Cargo's OUT_DIR.
-    /// Use the release's source distribution, not GitHub's generated tag archive:
-    /// only the former includes LIB_VERSION and the packaged library sources.
-    /// A failed download or extraction never writes the completion stamp, and
-    /// network failures never silently switch to a different library or source.
+    /// Check out the pinned commit of the fork under Cargo's OUT_DIR. A stamp
+    /// written only after a complete checkout lets later builds reuse it.
     fn fetch_ghostty(out_dir: &Path) -> PathBuf {
-        eprintln!("Using Ghostty {GHOSTTY_VERSION} (source revision {GHOSTTY_COMMIT})");
-        let name = format!("libghostty-vt-{GHOSTTY_VERSION}.tar.gz");
-        // Keep the unpacked directory name short rather than using the 64-char
-        // SHA-256: Cargo's OUT_DIR on Windows is already deep, and a long parent
-        // pushes Zig's `zig-pkg/uucode-...` working directory past MAX_PATH.
-        let unpacked = out_dir.join("src");
-        let stamp = unpacked.join(".complete");
-        if std::fs::read_to_string(&stamp).ok().as_deref() == Some(GHOSTTY_TARBALL_SHA256) {
-            return unpacked.join(format!("libghostty-vt-{GHOSTTY_VERSION}"));
+        eprintln!("Using Ghostty {GHOSTTY_VERSION} from {GHOSTTY_REPO} at {GHOSTTY_COMMIT}");
+        // Keep the directory name short: Cargo's OUT_DIR on Windows is already
+        // deep, and a long parent pushes Zig's package paths past MAX_PATH.
+        let src_dir = out_dir.join("src");
+        let stamp = src_dir.join(".ghostty-commit");
+        if std::fs::read_to_string(&stamp).ok().as_deref() == Some(GHOSTTY_COMMIT) {
+            return src_dir;
         }
+        if src_dir.exists() {
+            std::fs::remove_dir_all(&src_dir).expect("remove incomplete Ghostty checkout");
+        }
+        std::fs::create_dir_all(&src_dir).expect("create Ghostty checkout directory");
+        git(&src_dir, &["init", "-q"]);
+        // Ghostty's fuzz corpus names can exceed Windows MAX_PATH.
+        git(&src_dir, &["config", "core.longpaths", "true"]);
+        git(
+            &src_dir,
+            &["fetch", "-q", "--depth", "1", GHOSTTY_REPO, GHOSTTY_COMMIT],
+        );
+        git(&src_dir, &["checkout", "-q", "FETCH_HEAD"]);
+        std::fs::write(&stamp, GHOSTTY_COMMIT).expect("mark Ghostty checkout complete");
+        src_dir
+    }
 
-        let archive = out_dir.join(&name);
-        let partial = out_dir.join(format!("{name}.part"));
-        if !archive.exists() {
-            let url =
-                format!("https://release.files.ghostty.org/libghostty-vt/{GHOSTTY_VERSION}/{name}");
-            eprintln!("Downloading {url}");
-            let agent: ureq::Agent = ureq::Agent::config_builder()
-                .timeout_global(Some(std::time::Duration::from_secs(120)))
-                .build()
-                .into();
-            let mut response = agent.get(&url).call().expect("download Ghostty release");
-            let mut file = std::fs::File::create(&partial).expect("create release download");
-            std::io::copy(&mut response.body_mut().as_reader(), &mut file)
-                .expect("read release download");
-        }
-
-        let downloaded = if archive.exists() { &archive } else { &partial };
-        let mut file = std::fs::File::open(downloaded).expect("open release download");
-        let mut hash = Sha256::new();
-        std::io::copy(&mut file, &mut hash).expect("hash release download");
-        drop(file);
-        let actual = format!("{:x}", hash.finalize());
-        if actual != GHOSTTY_TARBALL_SHA256 {
-            std::fs::remove_file(downloaded).expect("remove invalid release download");
-            panic!("SHA-256 mismatch for {name}: expected {GHOSTTY_TARBALL_SHA256}, got {actual}");
-        }
-        if downloaded == &partial {
-            std::fs::rename(&partial, &archive).expect("cache verified release download");
-        }
-        if unpacked.exists() {
-            std::fs::remove_dir_all(&unpacked).expect("remove incomplete release extraction");
-        }
-        let file = std::fs::File::open(&archive).expect("open verified release archive");
-        tar::Archive::new(flate2::read::GzDecoder::new(file))
-            .unpack(&unpacked)
-            .expect("extract release tarball");
-        std::fs::write(stamp, GHOSTTY_TARBALL_SHA256).expect("mark release extraction complete");
-        unpacked.join(format!("libghostty-vt-{GHOSTTY_VERSION}"))
+    fn git(dir: &Path, args: &[&str]) {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .unwrap_or_else(|error| panic!("failed to run git {args:?}: {error}"));
+        assert!(status.success(), "git {args:?} failed with status {status}");
     }
 
     /// The platform directory inside `ghostty-vt.xcframework` for an iOS Rust
