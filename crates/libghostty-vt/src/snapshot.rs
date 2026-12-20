@@ -25,6 +25,9 @@ use crate::{
     value::{self, Source},
 };
 
+mod feed;
+pub use feed::{FeedDecoder, FeedIncrementalDecoder, FeedProgress};
+
 /// Methods related to [snapshots](crate::snapshot).
 impl Terminal<'_> {
     /// Encode a complete terminal snapshot to a writer.
