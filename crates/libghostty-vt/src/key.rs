@@ -414,6 +414,7 @@ impl<'alloc> Event<'alloc> {
 
     /// Get the key action (press, release, repeat).
     #[must_use]
+    #[inline]
     pub fn action(&self) -> Action {
         crate::sys::GATE.freeze();
 
@@ -431,6 +432,7 @@ impl<'alloc> Event<'alloc> {
 
     /// Get the physical key code.
     #[must_use]
+    #[inline]
     pub fn key(&self) -> Key {
         crate::sys::GATE.freeze();
 
@@ -448,6 +450,7 @@ impl<'alloc> Event<'alloc> {
 
     /// Get the modifier keys bitmask.
     #[must_use]
+    #[inline]
     pub fn mods(&self) -> Mods {
         crate::sys::GATE.freeze();
 
@@ -464,6 +467,7 @@ impl<'alloc> Event<'alloc> {
 
     /// Get the consumed modifiers bitmask.
     #[must_use]
+    #[inline]
     pub fn consumed_mods(&self) -> Mods {
         Mods::from_bits_retain(unsafe {
             crate::sys::GATE.freeze();
@@ -481,6 +485,7 @@ impl<'alloc> Event<'alloc> {
 
     /// Get whether the key event is part of a composition sequence.
     #[must_use]
+    #[inline]
     pub fn is_composing(&self) -> bool {
         crate::sys::GATE.freeze();
 
@@ -533,6 +538,7 @@ impl<'alloc> Event<'alloc> {
 
     /// Get the unshifted Unicode codepoint.
     #[must_use]
+    #[inline]
     pub fn unshifted_codepoint(&self) -> char {
         crate::sys::GATE.freeze();
         unsafe {

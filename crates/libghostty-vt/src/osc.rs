@@ -52,6 +52,7 @@ pub struct Parser<'alloc>(Object<'alloc, ffi::OscParserImpl>);
 
 impl<'alloc> Parser<'alloc> {
     /// Create a new OSC parser.
+    #[inline]
     pub fn new() -> Result<Self> {
         // SAFETY: A NULL allocator is always valid
         unsafe { Self::new_inner(std::ptr::null()) }
@@ -62,11 +63,13 @@ impl<'alloc> Parser<'alloc> {
     /// See [Memory] regarding custom memory management and lifetimes.
     ///
     #[doc = crate::book_ref!("Memory", "memory")]
+    #[inline]
     pub fn new_in<'ctx: 'alloc>(alloc: &'alloc Allocator<'ctx>) -> Result<Self> {
         // SAFETY: Borrow checking should forbid invalid allocators
         unsafe { Self::new_inner(alloc.to_raw()) }
     }
 
+    #[inline]
     unsafe fn new_inner(alloc: *const ffi::Allocator) -> Result<Self> {
         crate::sys::GATE.freeze();
 
@@ -81,6 +84,7 @@ impl<'alloc> Parser<'alloc> {
     /// Resets the parser state, clearing any partially parsed OSC sequences
     /// and returning the parser to its initial state. This is useful for
     /// reusing a parser instance or recovering from parse errors.
+    #[inline]
     pub fn reset(&mut self) {
         crate::sys::GATE.freeze();
         unsafe { ffi::ghostty_osc_reset(self.0.as_raw()) }
@@ -94,6 +98,7 @@ impl<'alloc> Parser<'alloc> {
     ///
     /// When finished pumping the parser with bytes, call [`Parser::end`] to
     /// get the final result.
+    #[inline]
     pub fn next_byte(&mut self, byte: u8) {
         crate::sys::GATE.freeze();
         unsafe { ffi::ghostty_osc_next(self.0.as_raw(), byte) }
@@ -135,6 +140,7 @@ impl<'alloc> Parser<'alloc> {
     /// # Ok(())
     /// # }
     /// ```
+    #[inline]
     pub fn end(&mut self, terminator: u8) -> Command<'_, 'alloc> {
         crate::sys::GATE.freeze();
         Command {
@@ -148,6 +154,7 @@ impl<'alloc> Parser<'alloc> {
 }
 
 impl Drop for Parser<'_> {
+    #[inline]
     fn drop(&mut self) {
         crate::sys::GATE.freeze();
         unsafe { ffi::ghostty_osc_free(self.0.as_raw()) }
@@ -248,10 +255,12 @@ impl<'p> Command<'p, '_> {
     /// This can be used to determine what kind of command was parsed and
     /// what data might be available from it.
     #[must_use]
+    #[inline]
     pub fn command_type(self) -> CommandType<'p> {
         self.command_type_inner().unwrap_or(CommandType::Invalid)
     }
 
+    #[inline]
     fn command_type_inner(&self) -> Option<CommandType<'p>> {
         use ffi::OscCommandData as Data;
         use ffi::OscCommandType as Type;
@@ -324,6 +333,7 @@ impl<'p> Command<'p, '_> {
         })
     }
 
+    #[inline]
     fn get<T>(&self, tag: ffi::OscCommandData::Type) -> Option<T> {
         crate::sys::GATE.freeze();
 

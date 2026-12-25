@@ -99,6 +99,7 @@ pub fn codepoint_width(codepoint: char) -> u8 {
 /// change width; predict layout in that case by summing [`codepoint_width`] over
 /// each character instead.
 #[must_use]
+#[inline]
 pub fn grapheme_width(chars: &[char]) -> (usize, u8) {
     crate::sys::GATE.freeze();
 

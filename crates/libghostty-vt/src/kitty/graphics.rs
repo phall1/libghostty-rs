@@ -276,6 +276,7 @@ impl Graphics<'_> {
     /// if nothing is playing or Kitty graphics are disabled at build time.
     ///
     #[doc = crate::guide_ref!("Animation", "images", "animation")]
+    #[inline]
     pub fn tick_animation(&mut self, now_ms: u64) -> Result<Option<u64>> {
         crate::sys::GATE.freeze();
         let mut next_ms = MaybeUninit::<u64>::zeroed();
@@ -846,6 +847,7 @@ impl<'t> PlacementIteration<'t, '_> {
     /// Takes into account the placement's source rectangle, specified
     /// columns/rows, and aspect ratio to calculate the final rendered pixel
     /// dimensions.
+    #[inline]
     pub fn grid_size(&self, image: &Image<'t>, terminal: &'t Terminal<'_>) -> Result<GridSize> {
         crate::sys::GATE.freeze();
         let mut size = GridSize::default();
@@ -931,6 +933,7 @@ impl<'t> PlacementIteration<'t, '_> {
     ///
     /// Returns [`Error::InvalidValue`] if `terminal` isn't the terminal whose
     /// [`Graphics`] this placement came from.
+    #[inline]
     pub fn rect(&self, image: &Image<'t>) -> Result<Option<Selection<'t>>> {
         crate::sys::GATE.freeze();
         let mut sel = ffi::Selection::default();

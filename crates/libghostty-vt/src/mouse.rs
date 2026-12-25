@@ -320,6 +320,7 @@ impl<'alloc> Encoder<'alloc> {
     /// Reset internal encoder state.
     ///
     /// This clears motion deduplication state (last tracked cell).
+    #[inline]
     pub fn reset(&mut self) {
         crate::sys::GATE.freeze();
         unsafe { ffi::ghostty_mouse_encoder_reset(self.0.as_raw()) };

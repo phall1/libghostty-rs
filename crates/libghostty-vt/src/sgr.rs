@@ -51,6 +51,7 @@ pub struct Parser<'alloc>(Object<'alloc, ffi::SgrParserImpl>);
 
 impl<'alloc> Parser<'alloc> {
     /// Create a new SGR parser.
+    #[inline]
     pub fn new() -> Result<Self> {
         // SAFETY: A NULL allocator is always valid
         unsafe { Self::new_inner(std::ptr::null()) }
@@ -61,11 +62,13 @@ impl<'alloc> Parser<'alloc> {
     /// See [Memory] regarding custom memory management and lifetimes.
     ///
     #[doc = crate::book_ref!("Memory", "memory")]
+    #[inline]
     pub fn new_in<'ctx: 'alloc>(alloc: &'alloc Allocator<'ctx>) -> Result<Self> {
         // SAFETY: Borrow checking should forbid invalid allocators
         unsafe { Self::new_inner(alloc.to_raw()) }
     }
 
+    #[inline]
     unsafe fn new_inner(alloc: *const ffi::Allocator) -> Result<Self> {
         crate::sys::GATE.freeze();
 
@@ -96,6 +99,7 @@ impl<'alloc> Parser<'alloc> {
     ///
     /// Returns `Err(Error::InvalidValue)` if `separators` is not `None` and is
     /// not the same length as `params`.
+    #[inline]
     pub fn set_params(&mut self, params: &[u16], separators: Option<&[u8]>) -> Result<()> {
         crate::sys::GATE.freeze();
 
@@ -119,6 +123,7 @@ impl<'alloc> Parser<'alloc> {
         clippy::should_implement_trait,
         reason = "lending `next` cannot implement trait"
     )]
+    #[inline]
     pub fn next(&mut self) -> Result<Option<Attribute<'_>>> {
         crate::sys::GATE.freeze();
 
@@ -144,6 +149,7 @@ impl<'alloc> Parser<'alloc> {
     /// Resets the parser's iteration state without clearing the parameters.
     /// After calling this, [`Parser::next`] will start from the beginning of the
     /// parameter list again.
+    #[inline]
     pub fn reset(&mut self) {
         crate::sys::GATE.freeze();
         unsafe { ffi::ghostty_sgr_reset(self.0.as_raw()) }
@@ -151,6 +157,7 @@ impl<'alloc> Parser<'alloc> {
 }
 
 impl Drop for Parser<'_> {
+    #[inline]
     fn drop(&mut self) {
         crate::sys::GATE.freeze();
         unsafe { ffi::ghostty_sgr_free(self.0.as_raw()) }

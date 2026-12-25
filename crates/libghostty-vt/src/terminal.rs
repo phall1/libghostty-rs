@@ -157,6 +157,7 @@ mod _first {
         "custom-sequences",
         "write-until"
     )]
+        #[inline]
         pub fn vt_write_until(
             &mut self,
             data: &[u8],
@@ -265,6 +266,7 @@ mod _first {
         /// callback is invoked to report that the hold ended.
         ///
         /// This doesn't call the [reset](crate::effect::OnReset) callback.
+        #[inline]
         pub fn reset(&mut self) {
             unsafe { ffi::ghostty_terminal_reset(self.inner.as_raw()) }
         }
@@ -298,6 +300,7 @@ mod _first {
         /// This function is not thread-safe with other operations on the same
         /// terminal. The caller must serialize it with writes, rendering, searches,
         /// and other terminal access.
+        #[inline]
         pub fn compress(&mut self, mode: CompressionMode) -> Result<CompressionResult> {
             let mut value = ffi::TerminalCompressionResult::UNSUPPORTED;
             let result = unsafe {
@@ -316,6 +319,7 @@ mod _first {
         ///
         /// This function only observes terminal state.
         /// It does not perform or schedule compression.
+        #[inline]
         pub fn compression_activity(&self) -> Result<CompressionActivity> {
             let mut value = 0;
             let result = unsafe {

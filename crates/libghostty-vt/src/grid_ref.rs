@@ -310,6 +310,7 @@ impl<'alloc> TrackedGridRef<'alloc> {
     /// If the terminal that created the tracked reference has been dropped,
     /// this returns false.
     #[must_use]
+    #[inline]
     pub fn has_value(&self) -> bool {
         crate::sys::GATE.freeze();
         unsafe { ffi::ghostty_tracked_grid_ref_has_value(self.inner.as_raw()) }
@@ -390,6 +391,7 @@ impl<'alloc> TrackedGridRef<'alloc> {
     /// at the time this function is called. If the terminal has switched between
     /// primary and alternate screens, this may move the tracked reference from
     /// one screen/page-list to the other.
+    #[inline]
     pub fn set(&mut self, terminal: &mut Terminal<'_>, point: Point) -> Result<&mut Self> {
         crate::sys::GATE.freeze();
 

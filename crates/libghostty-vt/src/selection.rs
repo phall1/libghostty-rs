@@ -120,6 +120,7 @@ impl<'t> Selection<'t> {
     /// install it as the terminal-owned selection if desired.
     ///
     /// See [#Preconditions](#preconditions) for the necessary preconditions.
+    #[inline]
     pub fn adjust(&mut self, adjustment: Adjustment) -> Result<()> {
         crate::sys::GATE.freeze();
 
@@ -139,6 +140,7 @@ impl<'t> Selection<'t> {
     /// rectangular/block selections and linear selections spanning multiple rows.
     ///
     /// See [#Preconditions](#preconditions) for the necessary preconditions.
+    #[inline]
     pub fn contains(&self, point: Point) -> Result<bool> {
         crate::sys::GATE.freeze();
 
@@ -162,6 +164,7 @@ impl<'t> Selection<'t> {
     /// state. This avoids requiring callers to compare raw [`GridRef`] internals.
     ///
     /// See [#Preconditions](#preconditions) for the necessary preconditions.
+    #[inline]
     pub fn equals(&self, other: &Self) -> Result<bool> {
         crate::sys::GATE.freeze();
 
@@ -181,6 +184,7 @@ impl<'t> Selection<'t> {
     /// Get the current endpoint ordering of a selection snapshot.
     ///
     /// See [#Preconditions](#preconditions) for the necessary preconditions.
+    #[inline]
     pub fn order(&self) -> Result<Order> {
         crate::sys::GATE.freeze();
         let mut order = ffi::SelectionOrder::FORWARD;
@@ -205,6 +209,7 @@ impl<'t> Selection<'t> {
     /// the terminal's current selection.
     ///
     /// See [#Preconditions](#preconditions) for the necessary preconditions.
+    #[inline]
     pub fn to_ordered(&self, desired: Order) -> Result<Self> {
         crate::sys::GATE.freeze();
 
@@ -589,6 +594,7 @@ impl<'t> SelectWordBetween<'t> {
     /// Finish selecting a word between two points.
     ///
     /// The returned selection is not installed as the terminal's current selection.
+    #[inline]
     pub fn finish(self) -> Result<Option<Selection<'t>>> {
         crate::sys::GATE.freeze();
         let mut value = ffi::Selection::default();

@@ -808,6 +808,7 @@ impl<'alloc> RenderState<'alloc> {
     ///
     /// This consumes terminal and screen dirty state in the same way as the
     /// internal render state update path.
+    #[inline]
     pub fn begin_update(&mut self, terminal: &Terminal<'_>) -> Result<Update<'alloc, '_>> {
         crate::sys::GATE.freeze();
 
@@ -1523,6 +1524,7 @@ impl<'alloc, 's> Update<'alloc, 's> {
     /// This only reads and writes memory owned by the render state, so it is
     /// safe to call while the terminal is being modified. Consumes the update
     /// token and returns a snapshot that can be read to draw the frame.
+    #[inline]
     pub fn end(mut self) -> Result<Snapshot<'alloc, 's>> {
         let Some(state) = self.state.take() else {
             return Err(Error::InvalidValue);
@@ -1535,6 +1537,7 @@ impl<'alloc, 's> Update<'alloc, 's> {
 }
 
 impl Drop for Update<'_, '_> {
+    #[inline]
     fn drop(&mut self) {
         if let Some(state) = self.state.take() {
             crate::sys::GATE.freeze();

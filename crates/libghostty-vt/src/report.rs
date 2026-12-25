@@ -77,6 +77,7 @@ impl SizeReport {
     /// # Ok(())
     /// # }
     /// ```
+    #[inline]
     pub fn encode(self, size: &SizeReportSize, buf: &mut [u8]) -> Result<usize> {
         crate::sys::GATE.freeze();
 
@@ -125,6 +126,7 @@ impl ColorScheme {
     /// [`Error::OutOfSpace`](crate::error::Error::OutOfSpace) with the
     /// required buffer size. The caller can then retry with a sufficiently
     /// sized buffer.
+    #[inline]
     pub fn encode(self, buf: &mut [u8]) -> Result<usize> {
         crate::sys::GATE.freeze();
 

@@ -28,6 +28,7 @@ pub trait Logger: Sync + 'static {
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct LogStderr;
 impl Logger for LogStderr {
+    #[inline]
     fn log(&self, level: Level, scope: &str, message: &str) {
         unsafe {
             ffi::ghostty_sys_log_stderr(

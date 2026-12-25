@@ -135,6 +135,7 @@ impl Rgb {
     /// values), and `rgb:<red>/<green>/<blue>` or
     /// `rgbi:<red>/<green>/<blue>` specifications. Leading and trailing spaces and
     /// tabs are trimmed.
+    #[inline]
     pub fn parse(value: impl AsRef<[u8]>) -> Result<Self> {
         // Ditto (see `Palette::parse_palette_entry`): upstream takes bytes.
         let value = value.as_ref();
@@ -152,6 +153,7 @@ impl Rgb {
     /// Returns a normalized value from 0.0 for black to 1.0 for white. See
     /// <https://www.w3.org/TR/WCAG20/#relativeluminancedef>.
     #[must_use]
+    #[inline]
     pub fn luminance(self) -> f64 {
         crate::sys::GATE.freeze();
         let this: ffi::ColorRgb = self.into();
@@ -164,6 +166,7 @@ impl Rgb {
     /// treats a background color as light when this exceeds 0.5. This is not the
     /// metric used internally by [`Palette::generate`], which uses CIELAB lightness.
     #[must_use]
+    #[inline]
     pub fn perceived_luminance(self) -> f64 {
         crate::sys::GATE.freeze();
         let this: ffi::ColorRgb = self.into();
@@ -175,6 +178,7 @@ impl Rgb {
     /// The contrast ratio is symmetric and ranges from 1.0 for identical colors to
     /// 21.0 for black and white.
     #[must_use]
+    #[inline]
     pub fn contrast(self, other: Rgb) -> f64 {
         crate::sys::GATE.freeze();
         let this: ffi::ColorRgb = self.into();
@@ -185,6 +189,7 @@ impl Rgb {
 impl std::str::FromStr for Rgb {
     type Err = crate::error::Error;
 
+    #[inline]
     fn from_str(v: &str) -> Result<Rgb> {
         Rgb::parse(v)
     }
@@ -289,6 +294,7 @@ impl Palette {
     /// the background-to-foreground orientation. When false, Ghostty swaps the
     /// light background and dark foreground so the cube and ramp run dark-to-light.
     #[must_use]
+    #[inline]
     pub fn generate(
         base: Option<&Self>,
         skip: Option<&PaletteMask>,
@@ -402,6 +408,7 @@ pub struct X11ColorNames {
 }
 
 impl Default for X11ColorNames {
+    #[inline]
     fn default() -> Self {
         Self::new()
     }
@@ -421,6 +428,7 @@ impl X11ColorNames {
     /// supported spellings from rgb.txt; [`Rgb::parse_x11_color`] also matches them
     /// case-insensitively.
     #[must_use]
+    #[inline]
     pub fn new() -> Self {
         crate::sys::GATE.freeze();
         let ptr = unsafe { ffi::ghostty_color_x11_names() };

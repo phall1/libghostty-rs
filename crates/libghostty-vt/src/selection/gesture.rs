@@ -103,6 +103,7 @@ pub struct Query<'g, 't> {
 
 impl value::sealed::Sealed for Query<'_, '_> {}
 impl value::Source for Query<'_, '_> {
+    #[inline]
     fn get_optional<G>(&self, seed: G::Seed) -> Result<Option<G::Value<'_>>>
     where
         G: value::Getter<Self>,

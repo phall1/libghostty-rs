@@ -279,6 +279,7 @@ impl Drop for Formatter<'_, '_> {
 
 impl value::sealed::Sealed for Formatter<'_, '_> {}
 impl value::Source for Formatter<'_, '_> {
+    #[inline]
     fn get_optional<G>(&self, seed: G::Seed) -> Result<Option<G::Value<'_>>>
     where
         G: value::Getter<Self>,

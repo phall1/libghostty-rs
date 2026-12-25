@@ -365,6 +365,7 @@ macro_rules! keys {
     (@setter_method [$(#[$kmeta:meta])*] $name:ident, $value:ty, [$($vlt:lifetime)?], [$sfn:ident], [$(#[$m:meta])*], []) => {
         $(#[$kmeta])*
         $(#[$m])*
+        #[inline]
         pub fn $sfn<$($vlt,)? V>(&$($vlt)? mut self, v: V) -> $crate::error::Result<&$($vlt)? mut Self>
         where
             V: ::core::convert::Into<::core::option::Option<$value>>
@@ -377,6 +378,7 @@ macro_rules! keys {
     (@setter_method [$(#[$kmeta:meta])*] $name:ident, $value:ty, [$($vlt:lifetime)?], [$sfn:ident], [$(#[$m:meta])*], [required]) => {
         $(#[$kmeta])*
         $(#[$m])*
+        #[inline]
         pub fn $sfn<$($vlt)?>(&$($vlt)? mut self, v: $value) -> $crate::error::Result<&mut Self> {
             <Self as $crate::value::Target>::set::<$name>(self, (), v)?;
             Ok(self)
@@ -387,6 +389,7 @@ macro_rules! keys {
     (@getter_method [$(#[$kmeta:meta])*] $name:ident, $value:ty, [$($vlt:lifetime)?], [$gfn:ident], [$(#[$m:meta])*], []) => {
         $(#[$kmeta])*
         $(#[$m])*
+        #[inline]
         pub fn $gfn$(<$vlt>)?(&$($vlt)? self) -> $crate::error::Result<$value>
         {
             <Self as $crate::value::Source>::get::<$name>(self, ())
@@ -396,6 +399,7 @@ macro_rules! keys {
     (@getter_method [$(#[$kmeta:meta])*] $name:ident, $value:ty, [$($vlt:lifetime)?], [$gfn:ident], [$(#[$m:meta])*], [optional]) => {
         $(#[$kmeta])*
         $(#[$m])*
+        #[inline]
         pub fn $gfn$(<$vlt>)?(&$($vlt)? self) -> $crate::error::Result<::core::option::Option<$value>> {
             <Self as $crate::value::Source>::get_optional::<$name>(self, ())
         }

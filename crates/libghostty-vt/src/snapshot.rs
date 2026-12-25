@@ -105,6 +105,7 @@ impl Terminal<'_> {
     /// and UTF-8 decoder are both at ground. If either is unfinished, tracking
     /// must have been enabled before the input that produced that state was
     /// written; otherwise this returns [`Error::InvalidValue`].
+    #[inline]
     pub fn encode_snapshot_buf(&self, buf: &mut [u8]) -> Result<Option<usize>> {
         crate::sys::GATE.freeze();
 
@@ -209,6 +210,7 @@ impl Terminal<'_> {
     /// This function returns [`Error::OutOfSpace`] for a size query or
     /// insufficient buffer, or [`Error::InvalidValue`] if an argument is invalid,
     /// tracking is disabled, or the current continuation is unavailable.
+    #[inline]
     pub fn continuation_buf(&self, buf: &mut [u8]) -> Result<Option<usize>> {
         crate::sys::GATE.freeze();
 

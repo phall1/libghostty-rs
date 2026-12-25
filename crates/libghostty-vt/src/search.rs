@@ -182,6 +182,7 @@ impl<'alloc> Search<'alloc> {
     /// The search starts idle with no needle: it reports [`Status::Complete`]
     /// and finds nothing. Set a needle with [`Self::set_needle`] to start
     /// searching.
+    #[inline]
     pub fn new(terminal: &Terminal<'_>) -> Result<Self> {
         // SAFETY: A NULL allocator is always valid
         unsafe { Self::new_inner(terminal, std::ptr::null()) }
@@ -192,6 +193,7 @@ impl<'alloc> Search<'alloc> {
     /// See [Memory] regarding custom memory management and lifetimes.
     ///
     #[doc = crate::book_ref!("Memory", "memory")]
+    #[inline]
     pub fn new_in<'ctx: 'alloc>(
         alloc: &'alloc Allocator<'ctx>,
         terminal: &Terminal<'_>,
@@ -200,6 +202,7 @@ impl<'alloc> Search<'alloc> {
         unsafe { Self::new_inner(terminal, alloc.to_raw()) }
     }
 
+    #[inline]
     unsafe fn new_inner(terminal: &Terminal<'_>, alloc: *const ffi::Allocator) -> Result<Self> {
         crate::sys::GATE.freeze();
 
@@ -266,6 +269,7 @@ impl<'alloc> Search<'alloc> {
     /// use, even after it reports complete.
     ///
     /// Each call does a bounded amount of work.
+    #[inline]
     pub fn feed(&mut self, terminal: &Terminal<'_>) -> Result<()> {
         self.check_terminal(terminal)?;
         crate::sys::GATE.freeze();
@@ -280,6 +284,7 @@ impl<'alloc> Search<'alloc> {
     /// call [`Self::feed`] to unblock it.
     ///
     /// Returns [`Error::InvalidValue`] after the terminal was dropped.
+    #[inline]
     pub fn tick(&mut self) -> Result<Status> {
         crate::sys::GATE.freeze();
 
@@ -299,6 +304,7 @@ impl<'alloc> Search<'alloc> {
     /// is [`Status::Complete`]. Searching a large scrollback can take a while,
     /// so interactive embedders should drive [`Self::tick`] and
     /// [`Self::feed`] themselves.
+    #[inline]
     pub fn run(&mut self, terminal: &Terminal<'_>) -> Result<()> {
         self.check_terminal(terminal)?;
         crate::sys::GATE.freeze();
@@ -313,6 +319,7 @@ impl<'alloc> Search<'alloc> {
     /// time relative to feeds. The viewport scrolls to the newly selected
     /// match according to [`Self::set_scroll`]. Returns `false` when there
     /// are no matches.
+    #[inline]
     pub fn select_next<'t>(
         &mut self,
         terminal: &'t Terminal<'_>,
@@ -334,6 +341,7 @@ impl<'alloc> Search<'alloc> {
     /// Select the previous match, moving toward newer content, wrapping
     /// around past the newest match. Otherwise identical to
     /// [`Self::select_next`].
+    #[inline]
     pub fn select_prev<'t>(
         &mut self,
         terminal: &'t Terminal<'_>,
@@ -352,6 +360,7 @@ impl<'alloc> Search<'alloc> {
         )
     }
 
+    #[inline]
     fn read_matches<'t>(
         &self,
         terminal: &'t Terminal<'_>,
@@ -406,6 +415,7 @@ impl<'alloc> Search<'alloc> {
     /// The matches are read into `storage`, which is reused across calls.
     /// Both this snapshot and the storage stay borrowed while the matches are
     /// in use.
+    #[inline]
     pub fn matches<'t>(
         &self,
         terminal: &'t Terminal<'_>,
@@ -425,6 +435,7 @@ impl<'alloc> Search<'alloc> {
     /// beyond the visible row count.
     ///
     /// Storage is reused and borrowed like with [`Self::matches`].
+    #[inline]
     pub fn viewport_matches<'t>(
         &self,
         terminal: &'t Terminal<'_>,
@@ -436,6 +447,7 @@ impl<'alloc> Search<'alloc> {
 
 impl value::sealed::Sealed for Search<'_> {}
 impl value::Source for Search<'_> {
+    #[inline]
     fn get_optional<G>(&self, seed: G::Seed) -> Result<Option<G::Value<'_>>>
     where
         G: value::Getter<Self>,
@@ -563,6 +575,7 @@ pub mod keys {
 }
 
 impl Drop for Search<'_> {
+    #[inline]
     fn drop(&mut self) {
         // SAFETY: libghostty releases tracked state within a live terminal,
         // or only search-owned memory once the terminal was freed.
@@ -586,12 +599,14 @@ impl<'t> Match<'_, 't, '_> {
     /// This indexes the newest to oldest ordering of [`Search::matches`],
     /// where 0 is the newest match, so a "k of n" find bar renders
     /// `index + 1` of [`Search::total_mat;
+    #[inline]
     pub fn index(&self) -> Result<usize> {
         use crate::value::Source;
         self.search.get::<keys::SelectedIndex>(())
     }
 
     /// The selected match.
+    #[inline]
     pub fn selection(&self) -> Result<Selection<'t>> {
         crate::sys::GATE.freeze();
         let mut selection = ffi::Selection::default();

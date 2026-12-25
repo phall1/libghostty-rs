@@ -70,6 +70,7 @@ impl Style {
     ///
     /// Returns true if all colors are unset and all flags are off.
     #[must_use]
+    #[inline]
     pub fn is_default(self) -> bool {
         crate::sys::GATE.freeze();
 

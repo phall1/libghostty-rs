@@ -57,16 +57,19 @@ use crate::{
 };
 
 /// Whether SIMD-accelerated code paths are enabled.
+#[inline]
 pub fn supports_simd() -> Result<bool> {
     build_info(Info::SIMD)
 }
 
 /// Whether tmux control mode support is available.
+#[inline]
 pub fn supports_tmux_control_mode() -> Result<bool> {
     build_info(Info::TMUX_CONTROL_MODE)
 }
 
 /// The optimization mode the library was built with.
+#[inline]
 pub fn optimize_mode() -> Result<OptimizeMode> {
     build_info::<ffi::OptimizeMode::Type>(Info::OPTIMIZE)
         .and_then(|v| v.try_into().map_err(|_| Error::Unsupported))
@@ -83,6 +86,7 @@ pub fn optimize_mode() -> Result<OptimizeMode> {
 /// # }
 /// ```
 #[must_use]
+#[inline]
 pub fn version_string() -> &'static CStr {
     // SAFETY: libghostty promises to return a NUL-terminated string
     // that is always valid.
@@ -90,14 +94,17 @@ pub fn version_string() -> &'static CStr {
     unsafe { CStr::from_ptr(ffi::ghostty_version()) }
 }
 /// The major version number.
+#[inline]
 pub fn major_version() -> Result<usize> {
     build_info(Info::VERSION_MAJOR)
 }
 /// The minor version number.
+#[inline]
 pub fn minor_version() -> Result<usize> {
     build_info(Info::VERSION_MINOR)
 }
 /// The patch version number.
+#[inline]
 pub fn patch_version() -> Result<usize> {
     build_info(Info::VERSION_PATCH)
 }
@@ -106,6 +113,7 @@ pub fn patch_version() -> Result<usize> {
 /// Has zero length if no pre metadata is present.
 ///
 /// The bytes are not guaranteed to be valid UTF-8.
+#[inline]
 pub fn pre_version() -> Result<&'static [u8]> {
     build_string(Info::VERSION_PRE)
 }
@@ -114,11 +122,13 @@ pub fn pre_version() -> Result<&'static [u8]> {
 /// Has zero length if no build metadata is present.
 ///
 /// The bytes are not guaranteed to be valid UTF-8.
+#[inline]
 pub fn build_version() -> Result<&'static [u8]> {
     build_string(Info::VERSION_BUILD)
 }
 
 /// Query one of the `GhosttyString` build info fields as raw bytes.
+#[inline]
 fn build_string(tag: ffi::BuildInfo::Type) -> Result<&'static [u8]> {
     build_info::<ffi::String>(tag)
         // SAFETY: libghostty fills these strings from its comptime build
@@ -129,6 +139,7 @@ fn build_string(tag: ffi::BuildInfo::Type) -> Result<&'static [u8]> {
         .map(|s| unsafe { s.to_bytes() })
 }
 
+#[inline]
 fn build_info<T>(tag: ffi::BuildInfo::Type) -> Result<T> {
     crate::sys::GATE.freeze();
     let mut value = MaybeUninit::zeroed();
@@ -236,6 +247,7 @@ impl Feature {
     /// See [Optional Features] for a more detailed explanation.
     ///
     #[doc = crate::book_ref!("Optional Features", "features")]
+    #[inline]
     pub fn is_supported(self) -> Result<bool> {
         build_info(self.into())
     }

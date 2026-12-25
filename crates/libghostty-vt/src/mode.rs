@@ -174,6 +174,7 @@ impl Mode {
     /// # Ok(())
     /// # }
     /// ```
+    #[inline]
     pub fn encode(self, state: ReportState, buf: &mut [u8]) -> Result<usize> {
         crate::sys::GATE.freeze();
 
